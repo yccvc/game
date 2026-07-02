@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DELPHI PROTOCOL TERMINAL</title>
+<style>
+*, *::before, *::after {
+  margin: 0; padding: 0; box-sizing: border-box;
+  border-radius: 0 !important;
+  border-color: #fff !important;
+  outline-color: #fff !important;
+}
+body {
+  background: #000;
+  color: #fff;
+  font-family: "Courier New", "Consolas", "Liberation Mono", monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  min-height: 100vh;
+  padding: 16px;
+  -webkit-font-smoothing: none;
+}
+#terminal {
+  max-width: 820px;
+  margin: 0 auto;
+  border: 2px solid #fff;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 32px);
+}
+#titlebar {
+  border-bottom: 2px solid #fff;
+  padding: 6px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+  user-select: none;
+}
+#titlebar .sys { font-weight: bold; letter-spacing: 3px; font-size: 16px; }
+#titlebar .inf { font-size: 11px; text-align: right; }
+#titlebar .blink {
+  animation: b 1s steps(2,start) infinite;
+  font-weight: bold;
+  display: inline-block;
+  width: 10px;
+}
+@keyframes b { 0%,100%{opacity:1} 50%{opacity:0} }
+#output {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+#output .d { color: #666; }
+#output .err { color: #f00; }
+#output .ok { color: #0f0; }
+#output .info { color: #888; }
+#output .key { color: #ff0; }
+#input-area {
+  border-top: 2px solid #fff;
+  padding: 10px 14px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-shrink: 0;
+}
+#input-area .prompt { white-space: nowrap; font-weight: bold; }
+#cmd {
+  flex: 1;
+  background: #000;
+  color: #fff;
+  border: none;
+  font-family: inherit;
+  font-size: 14px;
+  padding: 4px 0;
+}
+#cmd:focus { outline: none; }
+.help-row {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #666;
+  padding: 4px 14px;
+  border-top: 1px solid #333;
+  flex-shrink: 0;
+  user-select: none;
+}
+.help-row span { cursor: default; }
+/* File drop overlay */
+#drop-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.85);
+  border: 4px dashed #fff;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  font-size: 20px;
+  letter-spacing: 2px;
+}
+#drop-overlay.show { display: flex; }
+/* Hidden upload input */
+#file-input { display: none; }
+/* Tool panel */
+.tool-panel {
+  border: 1px solid #fff;
+  margin: 8px 0;
+  padding: 8px;
+}
+.tool-panel .tp-title {
+  font-weight: bold;
+  letter-spacing: 1px;
+  margin-bottom: 4px;
+}
+.tool-panel input, .tool-panel textarea {
+  background: #000;
+  color: #fff;
+  border: 1px solid #fff;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 4px 6px;
+  display: block;
+  width: 100%;
+  margin: 2px 0;
+}
+.tool-panel button {
+  background: #000;
+  color: #fff;
+  border: 1px solid #fff;
+  font-family: inherit;
+  font-size: 13px;
+  padding: 4px 12px;
+  cursor: pointer;
+  margin: 2px;
+}
+.tool-panel button:hover { background: #fff; color: #000; }
+.tool-panel button:active { background: #aaa; color: #000; }
+.tool-panel textarea { resize: vertical; }
+.box {
+  border: 1px solid #fff;
+  padding: 6px 10px;
+  margin: 6px 0;
+}
+.divider-line {
+  border-top: 2px solid #fff;
+  margin: 10px 0;
+  height: 0;
+}
+</style>
+</head>
+<body>
+
+<div id="drop-overlay">将加密文件拖放到此处进行解密</div>
+<input type="file" id="file-input">
+
+<div id="terminal">
+  <div id="titlebar">
+    <span class="sys">DELPHI PROTOCOL // TERMINAL</span>
+    <span class="inf">
+      NODE: 7741<br>
+      CLEARANCE: GAMMA-7<br>
+      STATUS: <span class="blink" id="status-dot">_</span>
+    </span>
+  </div>
+
+  <div id="output"></div>
+
+  <div class="help-row" id="help-bar">
+    <span>/hint — 提示</span>
+    <span>/tools — 解密工具箱</span>
+    <span>/save — 保存进度</span>
+    <span>/load — 读取进度</span>
+    <span>/restart — 重新开始</span>
+  </div>
+
+  <div id="input-area">
+    <span class="prompt" id="prompt">&gt;&gt;&gt;</span>
+    <input type="text" id="cmd" autocomplete="off" autofocus>
+  </div>
+</div>
+
+<script>
+var _d=function(s){try{return atob(s)}catch(e){return s}};
+
+
+
+const _cfg = {
+  githubUsername: "YOUR_USERNAME",     // 你的 GitHub 用户名
+  repoName: "delphi",                    // GitHub Pages 仓库名
+  bilibiliVideoId: "BV1xx411c7mD",     // Bilibili 视频 BV 号
+};
+
+function getWebsiteUrl() {
+  return "https://" + _cfg.githubUsername + ".github.io/" + _cfg.repoName + "/";
+}
+
+function getBilibiliUrl() {
+  return "https://www.bilibili.com/video/" + _cfg.bilibiliVideoId + "/";
+}
+
+
+
+function _x(dataArray, key) {
+  var keyBytes = [];
+  for (var i = 0; i < key.length; i++) keyBytes.push(key.charCodeAt(i));
+  var result = new Uint8Array(dataArray);
+  for (var i = 0; i < result.length; i++) {
+    result[i] ^= keyBytes[i % keyBytes.length];
+  }
+  return result;
+}
+
+function _c(text, shift, decrypt) {
+  var result = '';
+  var s = decrypt ? -parseInt(shift) : parseInt(shift);
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charAt(i);
+    if (c.match(/[a-zA-Z]/)) {
+      var base = c === c.toUpperCase() ? 65 : 97;
+      var cc = ((c.charCodeAt(0) - base + s + 26) % 26) + base;
+      result += String.fromCharCode(cc);
+    } else {
+      result += c;
+    }
+  }
+  return result;
+}
+
+function _v(text, key, decrypt) {
+  var result = '';
+  var kidx = 0;
+  key = key.toUpperCase();
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charAt(i);
+    if (c.match(/[a-zA-Z]/i)) {
+      var isUpper = c === c.toUpperCase();
+      var cu = c.toUpperCase();
+      var shift = key.charCodeAt(kidx % key.length) - 65;
+      if (decrypt) shift = -shift;
+      var nc = String.fromCharCode(((cu.charCodeAt(0) - 65 + shift + 26) % 26) + 65);
+      result += isUpper ? nc : nc.toLowerCase();
+      kidx++;
+    } else {
+      result += c;
+    }
+  }
+  return result;
+}
+
+function _r(text) {
+  return _c(text, parseInt(_d("MTM=")), false);
+}
+
+
+
+var _ans = {
+  caesar: _d("T0JTSURJQU4gSVMgVEhFIFZJR0VORVJFIEtFWQ=="),
+  vigenere: _d("RE9XTkxPQUQgVEhFIEZSQUdNRU5UIEFORCBERUNSWVBU"),
+  final: _d("UFJPVE9DT0wtWkVSTy1FQ0hP"),
+};
+
+var _wu = getWebsiteUrl();
+var _bu = getBilibiliUrl();
+var _b64m = btoa(_d("QUNDRVNTIFRFUk1JTkFMIEFUOiA=") + _wu);
+
+var _g = {
+  stage: 0,
+  attempts: 0,
+  hintsUsed: 0,
+  maxHints: 3,
+  collectedKeys: [],
+};
+
+
+
+var output = document.getElementById("output");
+var _ci = document.getElementById("cmd");
+var _pe = document.getElementById("prompt");
+var _fi = document.getElementById("file-input");
+var _do = document.getElementById("drop-overlay");
+
+var _pcb = null;
+var _wt = false;
+var _pq = [];
+var _pr = false;
+
+
+
+function _pl(html, cls) {
+  var c = cls ? " class=\"" + cls + "\"" : "";
+  _pq.push("<div" + c + ">" + html + "</div>");
+  _fn();
+}
+
+function _pd(html) {
+  _pq.push(html);
+  _fn();
+}
+
+function _fn() {
+  if (_pr) return;
+  _pr = true;
+  (function drain() {
+    if (_pq.length === 0) { _pr = false; return; }
+    var h = _pq.shift();
+    output.innerHTML += h;
+    output.scrollTop = output.scrollHeight;
+    setTimeout(drain, 5);
+  })();
+}
+
+function _tt(text, speed, callback) {
+  if (!speed) speed = 20;
+  var idx = 0;
+  var div = document.createElement("div");
+  output.appendChild(div);
+  output.scrollTop = output.scrollHeight;
+  (function next() {
+    if (idx < text.length) {
+      div.textContent += text.charAt(idx);
+      idx++;
+      output.scrollTop = output.scrollHeight;
+      setTimeout(next, speed);
+    } else {
+      if (callback) callback();
+    }
+  })();
+}
+
+function divider() {
+  _pd("<div class=\"divider-line\"></div>");
+}
+
+function _clr() {
+  output.innerHTML = "";
+  _pq = [];
+  _pr = false;
+}
+
+function ok(msg) { _pl("[OK] " + msg, "ok"); }
+function err(msg) { _pl("[!] " + msg, "err"); }
+function info(msg) { _pl("[i] " + msg, "info"); }
+
+
+
+function _wfi(callback, customPrompt) {
+  _pe.textContent = customPrompt || ">>>";
+  _pcb = callback;
+  _wt = true;
+  _ci.disabled = false;
+  _ci.focus();
+  _ci.placeholder = "";
+}
+
+
+
+function _sv() {
+  var data = {
+    stage: _g.stage,
+    attempts: _g.attempts,
+    hintsUsed: _g.hintsUsed,
+    collectedKeys: _g.collectedKeys,
+    timestamp: new Date().toISOString()
+  };
+  localStorage.setItem(_d("ZGVscGhpX3NhdmU="), JSON.stringify(data));
+  ok(_d("6L+b5bqm5bey5L+d5a2Y5Yiw5pys5Zyw5a2Y5YKo44CC"));
+}
+
+function _ld2() {
+  var raw = localStorage.getItem(_d("ZGVscGhpX3NhdmU="));
+  if (!raw) return false;
+  try {
+    var data = JSON.parse(raw);
+    _g.stage = data.stage || 0;
+    _g.attempts = data.attempts || 0;
+    _g.hintsUsed = data.hintsUsed || 0;
+    _g.collectedKeys = data.collectedKeys || [];
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function _cs() {
+  localStorage.removeItem(_d("ZGVscGhpX3NhdmU="));
+}
+
+
+
+var _hnt = {
+  base64: [
+    _d("6KeC5a+f5a2X56ym6ZuG4oCU4oCU5a2X5q+N44CB5pWw5a2X44CB562J5Y+357uT5bC+44CC"),
+    _d("6L+Z5piv5LiA56eN5bCG5LqM6L+b5Yi25pWw5o2u6KGo56S65Li65Y+v5omT5Y2w5a2X56ym55qE5pa55rOV44CC"),
+    _d("5L2/55So6Kej56CB5bel5YW377yM5oiW5Zyo57q/5pCc57Si55u45YWz5pa55rOV44CC"),
+  ],
+  caesar: [
+    _d("5q+P5Liq5a2X5q+N6KKr5pu/5o2i5Li65a2X5q+N6KGo5Lit5Zu65a6a5q2l5pWw5LmL5ZCO55qE5Y+m5LiA5Liq5a2X5q+N44CC"),
+    _d("5LuO572R56uZ5om+57q/57Si5p2l56Gu5a6a5q2l5pWw44CC5rOo5oSP6YKj5Lqb5LiN5pi+55y855qE5Zyw5pa544CC"),
+    _d("6K+V6K+V5LiN5ZCM55qE5q2l5pWw77yM55u05Yiw5Ye6546w5pyJ5oSP5LmJ55qE6Iux5paH5Y2V6K+N44CC"),
+  ],
+  vigenere: [
+    _d("6L+Z5LiN5piv566A5Y2V55qE56e75L2N4oCU4oCU6ZyA6KaB5YWz6ZSu6K+N44CC"),
+    _d("5YWz6ZSu6K+N5p2l6Ieq5L2g5LiK5LiA5Liq6LCc6aKY55qE562U5qGI44CC"),
+    _d("6KeC5a+f5L2g5bey57uP5pS26ZuG5Yiw55qE5L+h5oGv44CC"),
+  ],
+  xor: [
+    _d("5paH5Lu26KKr6YCQ5a2X6IqC5Yqg5a+G77yM6ZyA6KaB5a2X56ym5Liy5a+G6ZKl44CC"),
+    _d("5L2g5bey5pyJ55qE5L+h5oGv54mH5q6157uE5ZCI6LW35p2l5bCx5piv6ZKl5YyZ44CC"),
+    _d("5bCd6K+V55SoICctJyDov57mjqXkvaDmlLbpm4bliLDnmoTlhbPplK7lgLzjgII="),
+  ],
+  final: [
+    _d("6KeG6aKR5o+P6L+w5oiW6K+E6K665Lit5pyJ5Yqg5a+G5paH5pys44CC"),
+    _d("6L+Z5piv5LiA56eN6Ieq5Y+N5Yqg5a+G4oCU4oCU5Yqg5a+G5ZKM6Kej5a+G5piv5ZCM5LiA56eN5pON5L2c44CC"),
+    _d("5a2X5q+N56e75L2N4oCm4oCm5LiN6L+H56e75L2N6YeP5piv5Zu65a6a55qE44CC"),
+  ],
+};
+
+function _gh(puzzleId) {
+  _g.hintsUsed++;
+  if (_g.hintsUsed > _g.maxHints) {
+    err(_d("5o+Q56S65qyh5pWw5bey55So5a6M77yI5pyA5aSaIA==") + _g.maxHints + _d("IOasoe+8ieOAgg=="));
+    return;
+  }
+  var list = _hnt[puzzleId] || [_d("5rKh5pyJ5pu05aSa5o+Q56S644CC")];
+  var idx = Math.min(_g.hintsUsed - 1, list.length - 1);
+  info("[提示 " + _g.hintsUsed + "/" + _g.maxHints + "] " + list[idx]);
+}
+
+
+
+function _st() {
+  _pd(
+    '<div class="tool-panel">' +
+    '<div class="tp-title">[ 解密工具箱 ]</div>' +
+    '<label>输入:</label><textarea id="tool-in" rows="3" placeholder="输入需要解码的文本..."></textarea>' +
+    '<label>参数（移位值/密钥/留空）:</label><input type="text" id="tool-key" placeholder="留空或输入参数">' +
+    '<div style="margin:4px 0;">' +
+    '<button onclick="_tb64()">Base64 解码</button>' +
+    '<button onclick="_tc()">字母移位解码</button>' +
+    '<button onclick="_tv()">多表替换解码</button>' +
+    '<button onclick="_tr()">ROT13 解码</button>' +
+    '</div>' +
+    '<label>结果:</label><textarea id="tool-out" rows="3" readonly style="background:#111;"></textarea>' +
+    '</div>'
+  );
+  return;
+}
+
+function _gti() { return document.getElementById("tool-in") ? document.getElementById("tool-in").value : ""; }
+function _gtk() { return document.getElementById("tool-key") ? document.getElementById("tool-key").value : ""; }
+function _sto(v) { var o = document.getElementById("tool-out"); if (o) o.value = v; }
+
+function _tb64() {
+  try { _sto(atob(_gti())); }
+  catch(e) { _sto("解码失败：无效输入"); }
+}
+
+function _tc() {
+  var shift = parseInt(_gtk()) || 0;
+  if (shift === 0) {
+
+    var lines = [];
+    for (var s = 1; s <= 25; s++) {
+      lines.push("Shift " + s + ": " + _c(_gti(), s, true));
+    }
+    _sto(lines.join("\n"));
+  } else {
+    _sto(_c(_gti(), shift, true));
+  }
+}
+
+function _tv() {
+  var key = _gtk();
+  if (!key) { _sto("需要提供密钥参数"); return; }
+  _sto(_v(_gti(), key, true));
+}
+
+function _tr() {
+  _sto(_r(_gti()));
+}
+
+
+
+function _s0() {
+  _clr();
+  _g.stage = 0;
+
+  _pl("╔═══════════════════════════════════════════════════════════╗");
+  _pl("║                                                           ║");
+  _pl("║     ██████╗ ███████╗██╗     ██████╗ ██╗  ██╗██╗          ║");
+  _pl("║     ██╔══██╗██╔════╝██║     ██╔══██╗██║  ██║██║          ║");
+  _pl("║     ██║  ██║█████╗  ██║     ██████╔╝███████║██║          ║");
+  _pl("║     ██║  ██║██╔══╝  ██║     ██╔═══╝ ██╔══██║██║          ║");
+  _pl("║     ██████╔╝███████╗███████╗██║     ██║  ██║██║          ║");
+  _pl("║     ╚═════╝ ╚══════╝╚══════╝╚═╝     ╚═╝  ╚═╝╚═╝          ║");
+  _pl("║                                                           ║");
+  _pl("║              P R O T O C O L   v 3 . 0                    ║");
+  _pl("║                                                           ║");
+  _pl("║     [ 侵入式现实互动游戏 — Alternate Reality Game ]        ║");
+  _pl("║                                                           ║");
+  _pl("╚═══════════════════════════════════════════════════════════╝");
+  _pl("");
+
+  _tt("  SYSTEM BOOT SEQUENCE INITIATED...", 30, function() {
+    _pl("  >>> 传输来源：未识别节点 <<<", "d");
+    _pl("  >>> 加密级别：GAMMA-7 <<<", "d");
+    _pl("  >>> 目标接收者：已选择 <<<", "d");
+    _pl("");
+
+    _tt("  2021 年 3 月 14 日，代号 DELPHI 的研究设施与外界", 15, function() {
+      _tt("  失去一切联系。48 名研究人员，连同他们所有的研究成果，", 15, function() {
+        _tt("  仿佛从未存在过。", 15, function() {
+          _tt("", 10, function() {
+            _tt("  三年后，加密数据碎片开始出现在网络上。", 15, function() {
+              _tt("  你收到了这段传输。", 15, function() {
+                _tt("", 10, function() {
+                  _tt("  有人——或者某个东西——希望你找到真相。", 15, function() {
+                    _tt("  每一个谜题都在指向下一个。", 15, function() {
+                      _tt("  每一个答案都在揭露更多。", 15, function() {
+                        _tt("  只有到达终点的人才能知道。", 15, function() {
+                          _tt("", 10, function() {
+                            info("按 Enter 开始...");
+                            _wfi(function() {
+                              _g.stage = 1;
+                              _s1();
+                            }, ">>> 按 Enter 开始");
+                          });
+                        });
+                      });
+                    });
+                  });
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+  });
+}
+
+
+
+function _s1() {
+  _clr();
+  divider();
+  _pl("  [ 阶段 1 ] — 初始传输");
+  divider();
+
+  _tt("  拦截到一段编码消息：", 20, function() {
+
+    var b64 = _b64m;
+    var _hlf = Math.floor(b64.length / 2);
+    _pl("  ╔══════════════════════════════════════════════╗");
+    _pl("  ║  编码传输:                                  ║");
+    _pl("  ║  " + b64.substring(0, _hlf).padEnd(44) + "  ║");
+    _pl("  ║  " + b64.substring(_hlf).padEnd(44) + "  ║");
+    _pl("  ╚══════════════════════════════════════════════╝");
+
+    _tt("  这段文本使用了某种常见的编码方式。", 20, function() {
+      info(_d("6KeC5a+f5a2X56ym6ZuG54m55b6B4oCU4oCU5L2g6IO96K6k5Ye66L+Z5piv5LuA5LmI57yW56CB5ZCX77yf"));
+      _pl("");
+      _pl("  ┌─────────────────────────────────────────────────┐");
+      _pl("  │  解码这段消息，获取下一个线索                    │");
+      _pl("  └─────────────────────────────────────────────────┘");
+      _pl("");
+
+      function askBase64() {
+        _wfi(function(input) {
+          input = input.trim();
+          if (input.toLowerCase() === "/hint") { _gh("base64"); askBase64(); return; }
+          if (input.toLowerCase() === "/tools") { _st(); askBase64(); return; }
+          if (input.toLowerCase() === "/save") { _sv(); askBase64(); return; }
+          if (input.toLowerCase() === "/restart") { _rst(); return; }
+
+          if (input === _b64m) {
+            ok(_d("6Kej56CB5q2j56Gu77yB6I635Y+W5Yiw57uI56uv6K6/6Zeu5Zyw5Z2A44CC"));
+            _g.collectedKeys.push(_d("S0VZLUFMUEhBOiBERUxQSEk="));
+            _pl("  发现密钥碎片: KEY-ALPHA: DELPHI", "key");
+            info("按 Enter 继续...");
+            _wfi(function() {
+              _g.stage = 2;
+              _s2();
+            }, ">>> 按 Enter 继续");
+            return;
+          } else {
+            _g.attempts++;
+            err(_d("6Kej56CB57uT5p6c5LiN5q2j56Gu44CC6K+35YaN6K+V5LiA5qyh44CC"));
+            if (_g.attempts >= 3) {
+              info(_d("5bCd6K+V5pCc57Si6Kej56CB5bel5YW377yM5oiW5L2/55SoIC90b29scyDmiZPlvIDlt6XlhbfnrrHjgII="));
+            }
+            askBase64();
+          }
+        });
+      }
+      askBase64();
+    });
+  });
+}
+
+
+
+function _s2() {
+  _clr();
+  divider();
+  _pl("  [ 过渡阶段 ] — 跨平台跳转");
+  divider();
+
+  _tt("  解码后的消息指向一个网站终端。", 20, function() {
+    _tt("  你需要访问该网站以获取下一阶段的线索。", 20, function() {
+      _pl("");
+      _pl("  ┌─────────────────────────────────────────────────┐");
+      _pl("  │  访问地址:                                      │");
+      _pl("  │  " + _wu + "                  │");
+      _pl("  └─────────────────────────────────────────────────┘");
+      _pl("");
+
+      _tt("  访问网站并仔细观察——", 20, function() {
+        _tt("  有些信息不会主动出现在你眼前。", 20, function() {
+          info(_d("5om+5Yiw57q/57Si5ZCO77yM5Zue5Yiw6L+Z6YeM57un57ut44CC"));
+          _pl("");
+          _pl("  ┌─────────────────────────────────────────────────┐");
+          _pl("  │  你需要在网站上寻找隐藏的信息片段               │");
+          _pl("  │  一切看似正常的地方都可能藏着线索               │");
+          _pl("  └─────────────────────────────────────────────────┘");
+          _pl("");
+
+          function askBridge() {
+            _wfi(function(input) {
+              input = input.trim().toLowerCase();
+              if (input === "/ready") {
+                _g.stage = 3;
+                _s3();
+                return;
+              }
+              if (input === "/hint") { info(_d("5LuU57uG6KeC5a+f6aG16Z2i55qE5q+P5LiA5Liq6KeS6JC944CC")); info(_d("5rOo5oSP6YKj5Lqb55yL5Ly856m655m95oiW5byC5bi455qE5Yy65Z+f44CC")); askBridge(); return; }
+              if (input === "/tools") { _st(); askBridge(); return; }
+              if (input === "/save") { _sv(); askBridge(); return; }
+              if (input === "/restart") { _rst(); return; }
+              info(_d("5aaC5p6c5L2g5bey5Zyo572R56uZ5LiK5om+5Yiw5LqG57q/57Si77yM6K+36L6T5YWlIC9yZWFkeSDov5vlhaXkuIvkuIDpmLbmrrXjgII="));
+              askBridge();
+            });
+          }
+          askBridge();
+        });
+      });
+    });
+  });
+}
+
+
+
+function _s3() {
+  _clr();
+  divider();
+  _pl("  [ 阶段 2 ] — 字母移位");
+  divider();
+
+  var caesarEncrypted = _c(_d("T0JTSURJQU4gSVMgVEhFIFZJR0VORVJFIEtFWQ=="), parseInt(_d("Mw==")), false);
+
+  _tt("  从网站隐藏文本中发现了以下加密字符：", 20, function() {
+    _pl("");
+    _pl("  ╔══════════════════════════════════════════════╗");
+    _pl("  ║  " + caesarEncrypted + "       ║");
+    _pl("  ╚══════════════════════════════════════════════╝");
+
+    _tt("  这看起来像是字母移位加密。", 20, function() {
+      info(_d("5L2g6ZyA6KaB5om+5Yiw5q2j56Gu55qE56e75L2N5YC84oCU4oCU57q/57Si5Y+v6IO95bCx5Zyo6ZmE6L+R44CC"));
+      _pl("");
+      _pl("  ┌─────────────────────────────────────────────────┐");
+      _pl("  │  解密这段文本，结果可能是你后续需要的东西        │");
+      _pl("  └─────────────────────────────────────────────────┘");
+      _pl("");
+
+      function askCaesar() {
+        _wfi(function(input) {
+          input = input.trim();
+          if (input.toLowerCase() === "/hint") { _gh("caesar"); askCaesar(); return; }
+          if (input.toLowerCase() === "/tools") { _st(); askCaesar(); return; }
+          if (input.toLowerCase() === "/save") { _sv(); askCaesar(); return; }
+          if (input.toLowerCase() === "/restart") { _rst(); return; }
+
+          if (input.toUpperCase() === _ans.caesar) {
+            ok(_d("6Kej5a+G5oiQ5Yqf77yB5a+G6ZKl5bey6K6w5b2V44CC"));
+            _g.collectedKeys.push(_d("S0VZLUJFVEE6IE9CU0lESUFO"));
+            _pl("  发现密钥碎片: KEY-BETA: OBSIDIAN", "key");
+            info("按 Enter 继续...");
+            _wfi(function() {
+              _g.stage = 4;
+              _s4();
+            }, ">>> 按 Enter 继续");
+            return;
+          } else {
+            _g.attempts++;
+            err(_d("6Kej5a+G57uT5p6c5LiN5q2j56Gu4oCU4oCU5bCd6K+V5LiN5ZCM55qE56e75L2N5YC844CC"));
+            askCaesar();
+          }
+        });
+      }
+      askCaesar();
+    });
+  });
+}
+
+
+
+function _s4() {
+  _clr();
+  divider();
+  _pl("  [ 阶段 3 ] — 更复杂的加密");
+  divider();
+
+  var vigenereEncrypted = _v(_d("RE9XTkxPQUQgVEhFIEZSQUdNRU5UIEFORCBERUNSWVBU"), _d("T0JTSURJQU4="), false);
+
+  _tt("  发现了另一段无法直接解读的文本：", 20, function() {
+    _pl("");
+    _pl("  ╔══════════════════════════════════════════════╗");
+    _pl("  ║  " + vigenereEncrypted + "           ║");
+    _pl("  ╚══════════════════════════════════════════════╝");
+
+    _tt("  这不是简单的移位加密——需要关键词。", 20, function() {
+      _pl("  你已收集的信息: " + _g.collectedKeys.join(", "), "key");
+      _pl("");
+      _pl("  ┌─────────────────────────────────────────────────┐");
+      _pl("  │  用上一阶段获得的密钥解密这段文本                │");
+      _pl("  └─────────────────────────────────────────────────┘");
+      _pl("");
+
+      function askVigenere() {
+        _wfi(function(input) {
+          input = input.trim();
+          if (input.toLowerCase() === "/hint") { _gh("vigenere"); askVigenere(); return; }
+          if (input.toLowerCase() === "/tools") { _st(); askVigenere(); return; }
+          if (input.toLowerCase() === "/save") { _sv(); askVigenere(); return; }
+          if (input.toLowerCase() === "/restart") { _rst(); return; }
+
+          if (input.toUpperCase() === _ans.vigenere) {
+            ok(_d("6Kej5a+G5oiQ5Yqf77yB5oyH5Luk5bey6I635Y+W44CC"));
+            _g.collectedKeys.push(_d("S0VZLUdBTU1BOiBGUkFHTUVOVA=="));
+            info("按 Enter 继续...");
+            _wfi(function() {
+              _g.stage = 5;
+              _s5();
+            }, ">>> 按 Enter 继续");
+            return;
+          } else {
+            _g.attempts++;
+            err(_d("6Kej5a+G57uT5p6c5LiN5q2j56Gu44CC"));
+            if (_g.attempts % 2 === 0) {
+              info(_d("56Gu5L+d5L2g5L2/55So55qE5piv5q2j56Gu55qE5a+G6ZKl6K+N44CC"));
+            }
+            askVigenere();
+          }
+        });
+      }
+      askVigenere();
+    });
+  });
+}
+
+
+
+function _s5() {
+  _clr();
+  divider();
+  _pl("  [ 阶段 4 ] — 加密碎片解密");
+  divider();
+
+  _tt("  解密信息指示你需要获取一个加密文件。", 20, function() {
+    _tt("  这个文件需要正确的密钥才能解锁。", 20, function() {
+      _pl("");
+      _pl("  ┌─────────────────────────────────────────────────┐");
+      _pl("  │  网站上有加密碎片可供下载:                      │");
+      _pl("  │  " + _wu + "data/fragment_cipher.dat     │");
+      _pl("  └─────────────────────────────────────────────────┘");
+      _pl("");
+      _pl("  你已收集的信息片段:", "key");
+      for (var i = 0; i < _g.collectedKeys.length; i++) {
+        _pl("    [" + (i+1) + "] " + _g.collectedKeys[i]);
+      }
+      _pl("");
+      _pl("  ┌─────────────────────────────────────────────────┐");
+      _pl("  │  下载文件后拖放到此窗口，或输入 /upload 选择文件  │");
+      _pl("  │  你也可以手动解密后直接输入内容                  │");
+      _pl("  └─────────────────────────────────────────────────┘");
+      _pl("");
+
+      _ed();
+
+      function askXor() {
+        _wfi(function(input) {
+          input = input.trim();
+          if (input.toLowerCase() === "/hint") { _gh("xor"); askXor(); return; }
+          if (input.toLowerCase() === "/tools") { _st(); askXor(); return; }
+          if (input.toLowerCase() === "/save") { _sv(); askXor(); return; }
+          if (input.toLowerCase() === "/restart") { _rst(); return; }
+          if (input.toLowerCase() === "/upload") { _fi.click(); askXor(); return; }
+
+          if (input.toUpperCase().indexOf("BV") !== -1 || input.toLowerCase().indexOf("bilibili") !== -1) {
+            _g.stage = 6;
+            _s6();
+            return;
+          }
+
+          info(_d("5bCG5LiL6L2955qEIC5kYXQg5paH5Lu25ouW5pS+5Yiw5q2k56qX5Y+j77yM5oiW6L6T5YWlIC91cGxvYWQg6YCJ5oup5paH5Lu244CC"));
+          info(_d("5Lmf5Y+v5Lul5omL5Yqo6Kej5a+G5ZCO6L6T5YWl5paH5Lu25YaF5a6544CC"));
+          askXor();
+        }, ">>> 拖放文件 / 输入命令");
+      }
+      askXor();
+    });
+  });
+}
+
+
+
+function _ed() {
+  var body = document.body;
+  body.addEventListener("dragover", function(e) { e.preventDefault(); _do.classList.add("show"); });
+  body.addEventListener("dragleave", function(e) {
+    if (e.relatedTarget === null || e.relatedTarget.nodeName === "HTML") {
+      _do.classList.remove("show");
+    }
+  });
+  body.addEventListener("drop", function(e) {
+    e.preventDefault();
+    _do.classList.remove("show");
+    if (e.dataTransfer.files.length > 0) {
+      _pf(e.dataTransfer.files[0]);
+    }
+  });
+  _fi.addEventListener("change", function() {
+    if (_fi.files.length > 0) {
+      _pf(_fi.files[0]);
+    }
+  });
+}
+
+function _pf(file) {
+  _pl("");
+  info(_d("5q2j5Zyo6Kej5a+G5paH5Lu2OiA=") + file.name + " (" + file.size + _d("IGJ5dGVzKQ=="));
+
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var arr = new Uint8Array(e.target.result);
+    var xorKey = _d("REVMUEhJLU9CU0lESUFO");
+    var _dec = _x(arr, xorKey);
+    var text;
+    try {
+      text = new TextDecoder("utf-8").decode(_dec);
+    } catch(ex) {
+      err(_d("6Kej5a+G5aSx6LSl4oCU4oCU5a+G6ZKl5LiN5Yy56YWN44CC"));
+      _pl("  收集的信息片段: " + _g.collectedKeys.join(", "));
+      _pl("  尝试将这些信息组合成密钥。");
+      return;
+    }
+
+    if (text.indexOf("DELPHI") === -1 && text.indexOf("FRAGMENT") === -1) {
+      err(_d("5paH5Lu25YaF5a655peg5rOV6K+G5Yir4oCU4oCU5a+G6ZKl5Y+v6IO95LiN5q2j56Gu44CC"));
+      _pl("  收集的信息片段: " + _g.collectedKeys.join(", "));
+      _pl("  尝试将这些信息组合成密钥。");
+      return;
+    }
+
+    ok(_d("5paH5Lu26Kej5a+G5oiQ5Yqf77yB"));
+    divider();
+    _pl("  碎片内容：");
+    divider();
+    var lines = text.split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      _pl("  " + lines[i]);
+    }
+    divider();
+    _pl("");
+    info(_d("5paH5Lu25Lit5o+Q5Yiw5LqGIEJpbGliaWxpIOinhumikSBJROOAgg=="));
+    info("按 Enter 继续前往最终阶段...");
+    _wfi(function() {
+      _g.stage = 6;
+      _s6();
+    }, ">>> 按 Enter 继续");
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+
+
+function _s6() {
+  _clr();
+  divider();
+  _pl("  [ 阶段 5 ] — 视频调查");
+  divider();
+
+  _tt("  解密碎片指向了一个外部视频平台。", 20, function() {
+    _tt("  观看视频可以获取最后的线索。", 20, function() {
+      _pl("");
+      _pl("  ┌─────────────────────────────────────────────────┐");
+      _pl("  │  视频地址:                                      │");
+      _pl("  │  " + _bu + "              │");
+      _pl("  └─────────────────────────────────────────────────┘");
+      _pl("");
+
+      _tt("  仔细观察视频的各个部分：", 20, function() {
+        _tt("  描述、评论、画面——都有可能藏着信息。", 20, function() {
+          _pl("");
+          _pl("  ┌─────────────────────────────────────────────────┐");
+          _pl("  │  找到视频中的隐藏信息，输入最终密钥              │");
+          _pl("  └─────────────────────────────────────────────────┘");
+          _pl("");
+
+          function askFinal() {
+            _wfi(function(input) {
+              input = input.trim();
+              if (input.toLowerCase() === "/hint") { _gh("final"); askFinal(); return; }
+              if (input.toLowerCase() === "/tools") { _st(); askFinal(); return; }
+              if (input.toLowerCase() === "/save") { _sv(); askFinal(); return; }
+              if (input.toLowerCase() === "/restart") { _rst(); return; }
+
+              if (input.toUpperCase().replace(/\s/g, "") === _ans.final.replace(/\s/g, "")) {
+                _s7();
+                return;
+              } else {
+                _g.attempts++;
+                err(_d("562U5qGI5LiN5q2j56Gu4oCU4oCU5YaN5oOz5oOz6KeG6aKR5Lit55yL5Yiw5LqG5LuA5LmI44CC"));
+                askFinal();
+              }
+            });
+          }
+          askFinal();
+        });
+      });
+    });
+  });
+}
+
+
+
+function _s7() {
+  _clr();
+
+  _pl("    ╔══════════════════════════════════════════════════════╗");
+  _pl("    ║                                                      ║");
+  _pl("    ║  ██╗   ██╗██╗ ██████╗████████╗ ██████╗ ██████╗ ██╗   ║");
+  _pl("    ║  ██║   ██║██║██╔════╝╚══██╔══╝██╔═══██╗██╔══██╗╚██╗  ║");
+  _pl("    ║  ██║   ██║██║██║        ██║   ██║   ██║██████╔╝ ╚██╗ ║");
+  _pl("    ║  ╚██╗ ██╔╝██║██║        ██║   ██║   ██║██╔══██╗ ██╔╝ ║");
+  _pl("    ║   ╚████╔╝ ██║╚██████╗   ██║   ╚██████╔╝██║  ██║██╔╝  ║");
+  _pl("    ║    ╚═══╝  ╚═╝ ╚═════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝╚═╝   ║");
+  _pl("    ║                                                      ║");
+  _pl("    ║           YOU HAVE COMPLETED THE PROTOCOL             ║");
+  _pl("    ║                                                      ║");
+  _pl("    ╚══════════════════════════════════════════════════════╝");
+  _pl("");
+
+  _tt("", 50, function() {
+    _tt("  你解开了 DELPHI 协议的所有谜题。", 30, function() {
+      _tt("", 10, function() {
+        _tt("  真相终于浮出水面。", 30, function() {
+          _tt("", 10, function() {
+            _tt("  DELPHI 设施并没有毁灭——它超越了物理存在的界限。", 20, function() {
+              _tt("  研究人员发现了一种与信息本身融合的方式。", 20, function() {
+                _tt("  数据碎片就是他们留下的面包屑。", 20, function() {
+                  _tt("", 10, function() {
+                    _tt("  通过解开这些谜题，你不仅仅是在玩游戏——", 20, function() {
+                      _tt("  你正在完成一项跨越数年的传输。", 20, function() {
+                        _tt("", 10, function() {
+                          _tt("  DELPHI 协议已完成。", 30, function() {
+                            _pl("  你是第 " + (Math.floor(Math.random() * 900) + 100) + _d("IOS9jeingua1i+iAheOAgg=="), "ok");
+                            _tt("", 10, function() {
+                              _tt("  感谢参与。", 20, function() {
+                                _tt("  — DELPHI 研究团队（最后的传输）", 20, function() {
+                                  _pl("");
+                                  divider();
+                                  _pl("  收集到的所有密钥碎片:", "key");
+                                  for (var i = 0; i < _g.collectedKeys.length; i++) {
+                                    _pl("    " + _g.collectedKeys[i]);
+                                  }
+                                  _pl("    最终密钥: " + _ans.final, "ok");
+                                  _pl("");
+                                  _pl("  总尝试次数: " + _g.attempts);
+                                  _pl("  使用提示次数: " + _g.hintsUsed);
+                                  var grade = _g.hintsUsed === 0 ? "S" : _g.hintsUsed <= 1 ? "A" : "B";
+                                  _pl("  最终评分: " + grade, "ok");
+                                  divider();
+                                  _pl("");
+                                  _cs();
+                                  info(_d("5ri45oiP5bey5a6M5oiQ44CC5Yi35paw6aG16Z2i5Y+v6YeN5paw5byA5aeL44CC"));
+                                });
+                              });
+                            });
+                          });
+                        });
+                      });
+                    });
+                  });
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+  });
+}
+
+
+
+function _rst() {
+  _cs();
+  _g.stage = 0;
+  _g.attempts = 0;
+  _g.hintsUsed = 0;
+  _g.collectedKeys = [];
+  _s0();
+}
+
+
+
+function _gc(input) {
+  var cmd = input.trim().toLowerCase();
+  if (cmd === "/restart") { _rst(); return true; }
+  if (cmd === "/save") { _sv(); return true; }
+  if (cmd === "/tools") { _st(); return true; }
+  if (cmd === "/load") {
+    if (_ld2()) {
+      _clr();
+      ok(_d("5bey5LuO5pys5Zyw5a2Y5YKo5Yqg6L296L+b5bqm44CC5b2T5YmN6Zi25q61OiA=") + _g.stage);
+      _ld();
+      return true;
+    } else {
+      err(_d("5rKh5pyJ5om+5Yiw5a2Y5qGj6K6w5b2V44CC"));
+    }
+  }
+  return false;
+}
+
+function _ld() {
+  var stages = [
+    _s0,
+    _s1,
+    _s2,
+    _s3,
+    _s4,
+    _s5,
+    _s6,
+  ];
+  if (_g.stage >= 0 && _g.stage < stages.length) {
+    stages[_g.stage]();
+  } else {
+    _s0();
+  }
+}
+
+
+
+_ci.addEventListener("keydown", function(e) {
+  if (e.key === "Enter" && _wt && _pcb) {
+    var input = _ci.value;
+    _ci.value = "";
+
+    if (_gc(input)) return;
+
+    var cb = _pcb;
+    _pcb = null;
+    _wt = false;
+    cb(input);
+  }
+});
+
+document.getElementById("terminal").addEventListener("click", function() {
+  if (_wt) _ci.focus();
+});
+
+
+
+function _chk() {
+  if (localStorage.getItem(_d("ZGVscGhpX3NhdmU="))) {
+    _clr();
+    _pl("  检测到未完成的游戏存档。");
+    _pl("  输入 /load 继续上次进度，或输入 /restart 重新开始。");
+    _pl("  直接按 Enter 开始新游戏。");
+    _pl("");
+
+    _wfi(function(input) {
+      input = input.trim().toLowerCase();
+      if (input === "/load") {
+        if (_ld2()) {
+          _clr();
+          ok(_d("5bey5Yqg6L295a2Y5qGj44CC"));
+          _ld();
+        } else {
+          err(_d("5a2Y5qGj5o2f5Z2P77yM5byA5aeL5paw5ri45oiP44CC"));
+          _s0();
+        }
+      } else {
+
+        _cs();
+        _s0();
+      }
+    });
+  } else {
+    _s0();
+  }
+}
+
+
+
+_chk();
+
+
+</script>
+</body>
+</html>
